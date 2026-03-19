@@ -7,6 +7,7 @@ use Compass\Exception\InvalidUrlException;
 use Navigator\ArrayRulesProvider;
 use Navigator\BadParameterException;
 use Navigator\UrlBuilder;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Test\Cases\Dummy\ReferralUrlStrategy;
 
@@ -70,9 +71,7 @@ class BuildTest extends TestCase
         self::assertEquals(self::BASE_URL, $baseUrl);
     }
 
-    /**
-     * @dataProvider getData
-     */
+    #[DataProvider('getData')]
     public function testBuild($routName, $placeholders, $expected, $absolute, $slash)
     {
         $result = $this->urlBuilder->build($slash ? '/' . $routName : $routName, $placeholders, $absolute);
@@ -94,13 +93,13 @@ class BuildTest extends TestCase
     /**
      * @return array
      */
-    public function getData()
+    public static function getData()
     {
         return array_merge(
-            $this->getTestData(true),
-            $this->getTestData(true, true),
-            $this->getTestData(false),
-            $this->getTestData(false, true),
+            self::getTestData(true),
+            self::getTestData(true, true),
+            self::getTestData(false),
+            self::getTestData(false, true),
         );
     }
 
@@ -109,7 +108,7 @@ class BuildTest extends TestCase
      * @param bool $slash
      * @return array[]
      */
-    protected function getTestData(bool $absolute, bool $slash = false): array
+    protected static function getTestData(bool $absolute, bool $slash = false): array
     {
         return [
             ['user1', ['id' => 1], 'user/1', $absolute, $slash],
@@ -129,6 +128,7 @@ class BuildTest extends TestCase
             ['user8', ['key' => 40, 'id' => 1, 'name' => 'test', 'ids' => 2, 'names' => 'tests'], 'user/1/test/2/tests/40', $absolute, $slash],
 
             ['test1', ['param' => 'paramvalue'], 'test/paramvalue', $absolute, $slash],
+            ['test1', ['param' => 'param?x=1#frag'], 'test/param%3Fx%3D1%23frag', $absolute, $slash],
             ['test4', ['param1' => 'param1value', 'param2' => 'param2value'], 'test/param1value/test2/param2value', $absolute, $slash],
             ['test3', ['param' => 1], 'test/1', $absolute, $slash],
             ['test2', ['param' => 'paramvalue'], 'test/paramvalue', $absolute, $slash],
@@ -160,36 +160,28 @@ class BuildTest extends TestCase
         ];
     }
 
-    /**
-     * @dataProvider getBadData
-     */
+    #[DataProvider('getBadData')]
     public function testBuildException1($routName, $placeholders)
     {
         $this->expectException(BadParameterException::class);
         $this->urlBuilder->build($routName, $placeholders);
     }
 
-    /**
-     * @dataProvider getBadData
-     */
+    #[DataProvider('getBadData')]
     public function testBuildException2($routName, $placeholders)
     {
         $this->expectException(BadParameterException::class);
         $this->urlBuilder->build('/' . $routName, $placeholders);
     }
 
-    /**
-     * @dataProvider getBadData
-     */
+    #[DataProvider('getBadData')]
     public function testBuildException3($routName, $placeholders)
     {
         $this->expectException(BadParameterException::class);
         $this->urlBuilder->build($routName, $placeholders, true);
     }
 
-    /**
-     * @dataProvider getBadData
-     */
+    #[DataProvider('getBadData')]
     public function testBuildException4($routName, $placeholders)
     {
         $this->expectException(BadParameterException::class);
@@ -199,7 +191,7 @@ class BuildTest extends TestCase
     /**
      * @return array
      */
-    public function getBadData()
+    public static function getBadData()
     {
         return [
             ['user1', []],
@@ -351,6 +343,13 @@ class BuildTest extends TestCase
                 '#' => 'value'
             ]);
         self::assertEquals('user/2/grigor#value', $result);
+
+        $result = $this->urlBuilder->build('user1',
+            [
+                'id' => 2, 'name' => 'grigor',
+                '#' => 'value?next=1#tail'
+            ]);
+        self::assertEquals('user/2/grigor#value%3Fnext%3D1%23tail', $result);
 
         $result = $this->urlBuilder->build('user1',
             [

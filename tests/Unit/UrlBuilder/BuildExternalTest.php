@@ -6,6 +6,7 @@ namespace Unit\UrlBuilder;
 use Navigator\ArrayRulesProvider;
 use Navigator\BadParameterException;
 use Navigator\UrlBuilder;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Test\Cases\Dummy\ReferralUrlStrategy;
 
@@ -28,9 +29,7 @@ class BuildExternalTest extends TestCase
         );
     }
 
-    /**
-     * @dataProvider getBadData()
-     */
+    #[DataProvider('getBadData')]
     public function testBuildExternalException(array $placeholders)
     {
         $this->expectException(BadParameterException::class);
@@ -40,7 +39,7 @@ class BuildExternalTest extends TestCase
     /**
      * @return array[]
      */
-    public function getBadData(): array
+    public static function getBadData(): array
     {
         return [
             [
@@ -70,12 +69,19 @@ class BuildExternalTest extends TestCase
             [
                 [':src' => 'test']
             ],
+            [
+                [':scheme' => 'https', ':host' => 'another.site?x=1']
+            ],
+            [
+                [':scheme' => 'https://evil', ':host' => 'another.site']
+            ],
+            [
+                [':scheme' => 'https', ':host' => 'another.site', ':port' => '80/path']
+            ],
         ];
     }
 
-    /**
-     * @dataProvider getData()
-     */
+    #[DataProvider('getData')]
     public function testBuildExternal(array $placeholders, string $expected)
     {
         $result = $this->urlBuilder->buildExternal($placeholders);
@@ -101,7 +107,7 @@ class BuildExternalTest extends TestCase
     /**
      * @return array
      */
-    public function getData()
+    public static function getData()
     {
         return [
             [
@@ -129,8 +135,16 @@ class BuildExternalTest extends TestCase
                 'https://another.site/path/to'
             ],
             [
+                [':src' => 'https://another.site', ':path' => 'path?to#fragment'],
+                'https://another.site/path%3Fto%23fragment'
+            ],
+            [
                 [':src' => 'https://another.site', ':path' => ['path', 'to'], ':suffix' => '.html'],
                 'https://another.site/path/to.html'
+            ],
+            [
+                [':src' => 'https://another.site', ':path' => ['path'], ':suffix' => '?query=1#fragment'],
+                'https://another.site/path%3Fquery%3D1%23fragment'
             ],
             [
                 [':src' => 'https://another.site', ':path' => ['path', 'to'], ':suffix' => '-city'],
@@ -151,6 +165,10 @@ class BuildExternalTest extends TestCase
             [
                 [':src' => 'https://another.site', '#' => 'fragment'],
                 'https://another.site/#fragment'
+            ],
+            [
+                [':src' => 'https://another.site', '#' => 'fragment?next=1#tail'],
+                'https://another.site/#fragment%3Fnext%3D1%23tail'
             ],
             [
                 [':src' => 'https://another.site', ':user' => 'user', ':password' => '123', ':path' => ['path', 'to'], '?' => ['key' => 'value'], '#' => 'fragment'],
@@ -214,8 +232,16 @@ class BuildExternalTest extends TestCase
                 'https://another.site/path/to'
             ],
             [
+                [':scheme' => 'https', ':host' => 'another.site', ':path' => 'path?to#fragment'],
+                'https://another.site/path%3Fto%23fragment'
+            ],
+            [
                 [':scheme' => 'https', ':host' => 'another.site', ':path' => ['path', 'to'], ':suffix' => '.html'],
                 'https://another.site/path/to.html'
+            ],
+            [
+                [':scheme' => 'https', ':host' => 'another.site', ':path' => ['path'], ':suffix' => '?query=1#fragment'],
+                'https://another.site/path%3Fquery%3D1%23fragment'
             ],
             [
                 [':scheme' => 'https', ':host' => 'another.site', ':path' => ['path', 'to'], ':suffix' => '-city'],
@@ -236,6 +262,10 @@ class BuildExternalTest extends TestCase
             [
                 [':scheme' => 'https', ':host' => 'another.site', '#' => 'fragment'],
                 'https://another.site/#fragment'
+            ],
+            [
+                [':scheme' => 'https', ':host' => 'another.site', '#' => 'fragment?next=1#tail'],
+                'https://another.site/#fragment%3Fnext%3D1%23tail'
             ],
         ];
     }
