@@ -10,34 +10,35 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Test\Cases\Dummy\ReferralUrlStrategy;
 
+/**
+ * @phpstan-type PlaceholderMap array<string, mixed>
+ * @phpstan-type BuildExternalRow array{PlaceholderMap, string}
+ * @phpstan-type BuildExternalErrorRow array{PlaceholderMap}
+ */
 class BuildExternalTest extends TestCase
 {
-
     protected UrlBuilder $urlBuilder;
 
-    /**
-     * @param string|null $name
-     * @param array $data
-     * @param $dataName
-     */
-    public function __construct(?string $name = null, array $data = [], $dataName = '')
+    protected function setUp(): void
     {
-        parent::__construct($name, $data, $dataName);
         $this->urlBuilder = new UrlBuilder(
             'https://vinograd.soft',
             new ArrayRulesProvider([])
         );
     }
 
+    /**
+     * @param PlaceholderMap $placeholders
+     */
     #[DataProvider('getBadData')]
-    public function testBuildExternalException(array $placeholders)
+    public function testBuildExternalException(array $placeholders): void
     {
         $this->expectException(BadParameterException::class);
         $this->urlBuilder->buildExternal($placeholders);
     }
 
     /**
-     * @return array[]
+     * @return list<BuildExternalErrorRow>
      */
     public static function getBadData(): array
     {
@@ -81,8 +82,11 @@ class BuildExternalTest extends TestCase
         ];
     }
 
+    /**
+     * @param PlaceholderMap $placeholders
+     */
     #[DataProvider('getData')]
-    public function testBuildExternal(array $placeholders, string $expected)
+    public function testBuildExternal(array $placeholders, string $expected): void
     {
         $result = $this->urlBuilder->buildExternal($placeholders);
         self::assertEquals($expected, $result);
@@ -91,7 +95,7 @@ class BuildExternalTest extends TestCase
     /**
      * @return void
      */
-    public function testBuildExternalDouble()
+    public function testBuildExternalDouble(): void
     {
         $result = $this->urlBuilder->buildExternal([':src' => 'https://another.site', ':user' => 'user', ':password' => '123']);
         self::assertEquals('https://user:123@another.site', $result);
@@ -105,9 +109,9 @@ class BuildExternalTest extends TestCase
     }
 
     /**
-     * @return array
+     * @return list<BuildExternalRow>
      */
-    public static function getData()
+    public static function getData(): array
     {
         return [
             [
@@ -212,7 +216,7 @@ class BuildExternalTest extends TestCase
                 'https://user:123@another.site'
             ],
             [
-                ['https', ':host' => 'another.site', ':scheme' => 'ftp'],
+                [':host' => 'another.site', ':scheme' => 'ftp'],
                 'ftp://another.site'
             ],
             [
@@ -273,7 +277,7 @@ class BuildExternalTest extends TestCase
     /**
      * @return void
      */
-    public function testBuildExternalWithStrategy()
+    public function testBuildExternalWithStrategy(): void
     {
         $urlBuilder = new UrlBuilder(
             'https://another.site',
@@ -285,5 +289,4 @@ class BuildExternalTest extends TestCase
         $result = $urlBuilder->buildExternal([':src' => 'https://another.site/path/to/resource', ':strategy' => 'referral']);
         self::assertEquals('https://another.site/path/to/resource?refid=222', $result);
     }
-
 }

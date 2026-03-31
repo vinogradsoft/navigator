@@ -5,11 +5,19 @@ namespace Unit;
 
 use Navigator\BadParameterException;
 use Navigator\FastRouteAdapter;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+/**
+ * @phpstan-type PlaceholderMap array<string, mixed>
+ * @phpstan-type DynamicPathExpectation list<int|string>
+ * @phpstan-type DynamicPathRow array{string, PlaceholderMap, DynamicPathExpectation}
+ * @phpstan-type DynamicPathErrorRow array{string, PlaceholderMap}
+ * @phpstan-type StaticPathRow array{string, string}
+ * @phpstan-type StaticPathErrorRow array{string}
+ */
 class FastRouteAdapterTest extends TestCase
 {
-
     private FastRouteAdapter $fastRouteAdapter;
 
     /**
@@ -21,18 +29,20 @@ class FastRouteAdapterTest extends TestCase
     }
 
     /**
-     * @dataProvider getData
+     * @param PlaceholderMap $placeholders
+     * @param DynamicPathExpectation $expected
      */
-    public function testBuildDynamicPath($pattern, $placeholders, $expected)
+    #[DataProvider('getData')]
+    public function testBuildDynamicPath(string $pattern, array $placeholders, array $expected): void
     {
         $result = $this->fastRouteAdapter->buildDynamicPath($pattern, $placeholders);
         self::assertEquals($expected, $result);
     }
 
     /**
-     * @return array[]
+     * @return list<DynamicPathRow>
      */
-    public function getData()
+    public static function getData(): array
     {
         return [
             ['/user/{id:\d+}[/{name}]', ['id' => 1], ['user', 1]],
@@ -76,18 +86,19 @@ class FastRouteAdapterTest extends TestCase
     }
 
     /**
-     * @dataProvider getBadData
+     * @param PlaceholderMap $placeholders
      */
-    public function testBuildDynamicPathException($pattern, $placeholders)
+    #[DataProvider('getBadData')]
+    public function testBuildDynamicPathException(string $pattern, array $placeholders): void
     {
         $this->expectException(BadParameterException::class);
         $this->fastRouteAdapter->buildDynamicPath($pattern, $placeholders);
     }
 
     /**
-     * @return array[]
+     * @return list<DynamicPathErrorRow>
      */
-    public function getBadData()
+    public static function getBadData(): array
     {
         return [
             ['/user/{id:\d+}[/{name}]', []],
@@ -130,19 +141,17 @@ class FastRouteAdapterTest extends TestCase
         ];
     }
 
-    /**
-     * @dataProvider getStaticData
-     */
-    public function testBuildStaticPath($pattern, $expected)
+    #[DataProvider('getStaticData')]
+    public function testBuildStaticPath(string $pattern, string $expected): void
     {
         $result = $this->fastRouteAdapter->buildStaticPath($pattern);
         self::assertEquals($expected, $result);
     }
 
     /**
-     * @return array
+     * @return list<StaticPathRow>
      */
-    public function getStaticData()
+    public static function getStaticData(): array
     {
         return [
             ['[test]', ''],
@@ -154,19 +163,17 @@ class FastRouteAdapterTest extends TestCase
         ];
     }
 
-    /**
-     * @dataProvider getBadStaticData
-     */
-    public function testBuildStaticPathException($pattern)
+    #[DataProvider('getBadStaticData')]
+    public function testBuildStaticPathException(string $pattern): void
     {
         $this->expectException(BadParameterException::class);
         $this->fastRouteAdapter->buildStaticPath($pattern);
     }
 
     /**
-     * @return array
+     * @return list<StaticPathErrorRow>
      */
-    public function getBadStaticData()
+    public static function getBadStaticData(): array
     {
         return [
             ['/user/{id:\d+}'],
@@ -184,5 +191,4 @@ class FastRouteAdapterTest extends TestCase
             ['/{param}[opt]'],
         ];
     }
-
 }

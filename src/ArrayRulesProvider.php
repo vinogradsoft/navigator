@@ -5,27 +5,24 @@ namespace Navigator;
 
 class ArrayRulesProvider implements RulesProvider
 {
-
-    protected array $rules;
+    private const ROUTE_NAME_TRIM_CHARACTERS = "/ \t\n\r\0\x0B";
 
     /**
      * @param array<string,string> $rules
      */
-    public function __construct(array $rules)
-    {
-        $this->rules = $rules;
-    }
+    public function __construct(protected array $rules) {}
 
     /**
      * @inheritDoc
      */
+    #[\Override]
     public function getPattern(string $name): string
     {
-        $name = ltrim($name, "/ \t\n\r\0\x0B");
+        $name = ltrim($name, self::ROUTE_NAME_TRIM_CHARACTERS);
         if ($name === '') {
             throw new RoutConfigurationException('The name cannot be empty.');
         }
+
         return $this->rules[$name] ?? throw new RoutConfigurationException('No route with this name was found.');
     }
-
 }

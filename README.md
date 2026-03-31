@@ -65,7 +65,7 @@ To install with composer:
 php composer require vinogradsoft/navigator "^1.0"
 ```
 
-Requires PHP 8.0 or newer.
+Requires PHP 8.4 or newer.
 
 ## 🚀 Quick Start
 

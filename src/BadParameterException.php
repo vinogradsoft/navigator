@@ -5,5 +5,4 @@ namespace Navigator;
 
 class BadParameterException extends \RuntimeException
 {
-
 }

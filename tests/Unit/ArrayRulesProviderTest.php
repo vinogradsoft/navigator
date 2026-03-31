@@ -5,23 +5,23 @@ namespace Unit;
 
 use Navigator\ArrayRulesProvider;
 use Navigator\RoutConfigurationException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class ArrayRulesProviderTest extends TestCase
 {
+    private ArrayRulesProvider $rulesProvider;
+    private string $var1 = 'user/profile';
+    private string $var2 = 'user.profile';
+    private string $var3 = 'user_profile';
+    private string $var4 = 'user:profile';
+    private string $var5 = 'test';
 
-    private $rulesProvider;
-    private $var1 = 'user/profile';
-    private $var2 = 'user.profile';
-    private $var3 = 'user_profile';
-    private $var4 = 'user:profile';
-    private $var5 = 'test';
-
-    private $value1 = '/user/profile';
-    private $value2 = '/user/profile2';
-    private $value3 = '/user/profile3';
-    private $value4 = '/test';
-    private $value5 = '/test/test';
+    private string $value1 = '/user/profile';
+    private string $value2 = '/user/profile2';
+    private string $value3 = '/user/profile3';
+    private string $value4 = '/test';
+    private string $value5 = '/test/test';
 
     /**
      * @inheritDoc
@@ -42,7 +42,7 @@ class ArrayRulesProviderTest extends TestCase
     /**
      * @return void
      */
-    public function testGetPattern()
+    public function testGetPattern(): void
     {
         $result1 = $this->rulesProvider->getPattern($this->var1);
         $result2 = $this->rulesProvider->getPattern($this->var2);
@@ -81,30 +81,28 @@ class ArrayRulesProviderTest extends TestCase
     /**
      * @return void
      */
-    public function testGetPatternException()
+    public function testGetPatternException(): void
     {
         $this->expectException(RoutConfigurationException::class);
         $this->rulesProvider->getPattern('no');
     }
 
-    /**
-     * @dataProvider getData
-     */
-    public function testConstructAndGetPatternException($name, $badName)
+    #[DataProvider('getData')]
+    public function testConstructAndGetPatternException(string $name, string $badName): void
     {
         $this->expectException(RoutConfigurationException::class);
         $this->rulesProvider = new ArrayRulesProvider(
             [
-                $badName => $this->value1
+                $badName => $this->value1,
             ]
         );
         $this->rulesProvider->getPattern($name);
     }
 
     /**
-     * @return array[]
+     * @return list<array{string, string}>
      */
-    public function getData()
+    public static function getData(): array
     {
         return [
             ['/user', '/user'],
@@ -133,8 +131,7 @@ class ArrayRulesProviderTest extends TestCase
             [' ', ''],
             ['         ', ''],
             ["/ \t\n\r\0\x0B", ''],
-            ['', ' ']
+            ['', ' '],
         ];
     }
-
 }

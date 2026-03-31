@@ -5,5 +5,4 @@ namespace Navigator;
 
 class RoutConfigurationException extends \RuntimeException
 {
-
 }

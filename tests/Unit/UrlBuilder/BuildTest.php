@@ -11,68 +11,42 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Test\Cases\Dummy\ReferralUrlStrategy;
 
+/**
+ * @phpstan-type PlaceholderMap array<string, mixed>
+ * @phpstan-type BuildRow array{string, PlaceholderMap|null, string, bool, bool}
+ * @phpstan-type BuildErrorRow array{string, PlaceholderMap}
+ */
 class BuildTest extends TestCase
 {
-
-    const BASE_URL = 'https://vinograd.soft';
+    private const string BASE_URL = 'https://vinograd.soft';
 
     protected UrlBuilder $urlBuilder;
 
-    /**
-     * @param string|null $name
-     * @param array $data
-     * @param $dataName
-     */
-    public function __construct(?string $name = null, array $data = [], $dataName = '')
+    protected function setUp(): void
     {
-        parent::__construct($name, $data, $dataName);
-
-        $this->urlBuilder = new UrlBuilder(
-            self::BASE_URL,
-            new ArrayRulesProvider([
-                'user1' => '/user/{id:\d+}[/{name}]',
-                'user2' => '/user[/{id:\d+}[/{name}]]',
-                'user3' => '/user/{id:\d+}/{name}',
-                'user4' => '/user/{name}/{id:[0-9]+}',
-                'user5' => '/user/{name}/{id:[a-z]+}',
-                'user6' => '/user/{id:\d+}',
-                'user7' => '/user[/{id:\d+}[/{name}[/{ids:\d+}[/{names}]]]]',
-                'user8' => '/user[/{id:\d+}[/{name}[/{ids:\d+}[/{names}/{key:\d+}]]]]',
-
-                'test1' => '/test/{param}',
-                'test2' => '/test[/{param}]',
-                'test3' => '/test/{param:\d+}',
-                'test4' => '/test/{param1}/test2/{param2}',
-                'test5' => '/test/{ param : \d{1,4} }',
-                'test6' => '[test]',
-                'test7' => '/test[opt]',
-
-                'foo-bar' => '/{foo-bar}',
-                '_foo' => '/{_foo:.*}',
-                'te' => '/te{ param }st',
-                'param/opt' => '/{param}[opt]',
-
-                'static1' => '[test]',
-                'static2' => '',
-                'static3' => '/test',
-                'static4' => '/test/test2',
-                'static5' => '/test[opt]',
-                'static6' => '/test[/{param}]',
-            ])
-        );
+        $this->urlBuilder = $this->createUrlBuilder();
     }
 
     /**
      * @return void
      */
-    public function testGetBaseUrl()
+    public function testGetBaseUrl(): void
     {
         $baseUrl = $this->urlBuilder->getBaseUrl();
         self::assertEquals(self::BASE_URL, $baseUrl);
     }
 
+    /**
+     * @param PlaceholderMap|null $placeholders
+     */
     #[DataProvider('getData')]
-    public function testBuild($routName, $placeholders, $expected, $absolute, $slash)
+    public function testBuild(
+        string $routName,
+        ?array $placeholders,
+        string $expected,
+        bool $absolute,
+        bool $slash,
+    ): void
     {
         $result = $this->urlBuilder->build($slash ? '/' . $routName : $routName, $placeholders, $absolute);
         if (!$absolute) {
@@ -91,9 +65,9 @@ class BuildTest extends TestCase
     }
 
     /**
-     * @return array
+     * @return list<BuildRow>
      */
-    public static function getData()
+    public static function getData(): array
     {
         return array_merge(
             self::getTestData(true),
@@ -106,7 +80,7 @@ class BuildTest extends TestCase
     /**
      * @param bool $absolute
      * @param bool $slash
-     * @return array[]
+     * @return list<BuildRow>
      */
     protected static function getTestData(bool $absolute, bool $slash = false): array
     {
@@ -160,38 +134,50 @@ class BuildTest extends TestCase
         ];
     }
 
+    /**
+     * @param PlaceholderMap $placeholders
+     */
     #[DataProvider('getBadData')]
-    public function testBuildException1($routName, $placeholders)
+    public function testBuildException1(string $routName, array $placeholders): void
     {
         $this->expectException(BadParameterException::class);
         $this->urlBuilder->build($routName, $placeholders);
     }
 
+    /**
+     * @param PlaceholderMap $placeholders
+     */
     #[DataProvider('getBadData')]
-    public function testBuildException2($routName, $placeholders)
+    public function testBuildException2(string $routName, array $placeholders): void
     {
         $this->expectException(BadParameterException::class);
         $this->urlBuilder->build('/' . $routName, $placeholders);
     }
 
+    /**
+     * @param PlaceholderMap $placeholders
+     */
     #[DataProvider('getBadData')]
-    public function testBuildException3($routName, $placeholders)
+    public function testBuildException3(string $routName, array $placeholders): void
     {
         $this->expectException(BadParameterException::class);
         $this->urlBuilder->build($routName, $placeholders, true);
     }
 
+    /**
+     * @param PlaceholderMap $placeholders
+     */
     #[DataProvider('getBadData')]
-    public function testBuildException4($routName, $placeholders)
+    public function testBuildException4(string $routName, array $placeholders): void
     {
         $this->expectException(BadParameterException::class);
         $this->urlBuilder->build('/' . $routName, $placeholders, true);
     }
 
     /**
-     * @return array
+     * @return list<BuildErrorRow>
      */
-    public static function getBadData()
+    public static function getBadData(): array
     {
         return [
             ['user1', []],
@@ -267,7 +253,7 @@ class BuildTest extends TestCase
     /**
      * @return void
      */
-    public function testBuildWithQueryArray()
+    public function testBuildWithQueryArray(): void
     {
         $result = $this->urlBuilder->build('/user1',
             [
@@ -294,7 +280,7 @@ class BuildTest extends TestCase
     /**
      * @return void
      */
-    public function testBuildWithQueryString()
+    public function testBuildWithQueryString(): void
     {
         $result = $this->urlBuilder->build('/user1',
             [
@@ -321,7 +307,7 @@ class BuildTest extends TestCase
     /**
      * @return void
      */
-    public function testBuildWithFragment()
+    public function testBuildWithFragment(): void
     {
         $result = $this->urlBuilder->build('/user1',
             [
@@ -361,7 +347,7 @@ class BuildTest extends TestCase
     /**
      * @return void
      */
-    public function testBuildAllParams()
+    public function testBuildAllParams(): void
     {
         $result = $this->urlBuilder->build('/user1',
             [
@@ -397,7 +383,7 @@ class BuildTest extends TestCase
     /**
      * @return void
      */
-    public function testBuildWithIdnConverted()
+    public function testBuildWithIdnConverted(): void
     {
         $urlBuilder = new UrlBuilder(
             'https://россия.рф',
@@ -412,7 +398,7 @@ class BuildTest extends TestCase
     /**
      * @return void
      */
-    public function testBuildWithStrategy()
+    public function testBuildWithStrategy(): void
     {
         $urlBuilder = new UrlBuilder(
             'https://россия.рф',
@@ -438,7 +424,7 @@ class BuildTest extends TestCase
     /**
      * @return void
      */
-    public function testBuildWithStrategyException()
+    public function testBuildWithStrategyException(): void
     {
         $this->expectException(BadParameterException::class);
         $urlBuilder = new UrlBuilder(
@@ -455,7 +441,7 @@ class BuildTest extends TestCase
     /**
      * @return void
      */
-    public function testConstructEmptyBaseUrl()
+    public function testConstructEmptyBaseUrl(): void
     {
         $this->expectException(InvalidUrlException::class);
         new UrlBuilder(
@@ -469,7 +455,7 @@ class BuildTest extends TestCase
     /**
      * @return void
      */
-    public function testConstructEmptyBaseUrl2()
+    public function testConstructEmptyBaseUrl2(): void
     {
         $this->expectException(InvalidUrlException::class);
         new UrlBuilder(
@@ -480,4 +466,45 @@ class BuildTest extends TestCase
         );
     }
 
+    private function createUrlBuilder(): UrlBuilder
+    {
+        return new UrlBuilder(
+            self::BASE_URL,
+            new ArrayRulesProvider(self::getRoutes())
+        );
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function getRoutes(): array
+    {
+        return [
+            'user1' => '/user/{id:\d+}[/{name}]',
+            'user2' => '/user[/{id:\d+}[/{name}]]',
+            'user3' => '/user/{id:\d+}/{name}',
+            'user4' => '/user/{name}/{id:[0-9]+}',
+            'user5' => '/user/{name}/{id:[a-z]+}',
+            'user6' => '/user/{id:\d+}',
+            'user7' => '/user[/{id:\d+}[/{name}[/{ids:\d+}[/{names}]]]]',
+            'user8' => '/user[/{id:\d+}[/{name}[/{ids:\d+}[/{names}/{key:\d+}]]]]',
+            'test1' => '/test/{param}',
+            'test2' => '/test[/{param}]',
+            'test3' => '/test/{param:\d+}',
+            'test4' => '/test/{param1}/test2/{param2}',
+            'test5' => '/test/{ param : \d{1,4} }',
+            'test6' => '[test]',
+            'test7' => '/test[opt]',
+            'foo-bar' => '/{foo-bar}',
+            '_foo' => '/{_foo:.*}',
+            'te' => '/te{ param }st',
+            'param/opt' => '/{param}[opt]',
+            'static1' => '[test]',
+            'static2' => '',
+            'static3' => '/test',
+            'static4' => '/test/test2',
+            'static5' => '/test[opt]',
+            'static6' => '/test[/{param}]',
+        ];
+    }
 }

@@ -7,15 +7,22 @@ use FastRoute\RouteParser\Std;
 
 class FastRouteAdapter implements Adapter
 {
-
     /**
+     * @param array<string,mixed> $placeholders
+     * @return list<string>
      * @inheritDoc
      */
+    #[\Override]
     public function buildDynamicPath(string $pattern, array $placeholders = []): array
     {
         $routeWithoutClosingOptionals = rtrim($pattern, ']');
         $numOptionals = strlen($pattern) - strlen($routeWithoutClosingOptionals);
         $segments = preg_split('~' . Std::VARIABLE_REGEX . '(*SKIP)(*F) | \[~x', $routeWithoutClosingOptionals);
+        if ($segments === false) {
+            throw new BadParameterException('Failed to parse route pattern.');
+        }
+
+        /** @var list<string> $segments */
         if ($numOptionals !== count($segments) - 1) {
             if (preg_match('~' . Std::VARIABLE_REGEX . '(*SKIP)(*F) | \]~x', $routeWithoutClosingOptionals)) {
                 throw new BadParameterException('Optional segments can only occur at the end of a route');
@@ -28,43 +35,40 @@ class FastRouteAdapter implements Adapter
         $errorData = [];
 
         foreach ($segments as $index => $segment) {
-            if ($segment === '' && $index !== 0) {
-                throw new BadParameterException('Empty optional part');
-            }
-            if ($segment === '' && $index === 0) {
+            if ($segment === '') {
+                if ($index !== 0) {
+                    throw new BadParameterException('Empty optional part');
+                }
+
                 continue;
             }
-            if ($index === 0) {
-                $data = $this->fillPlaceholders(is_int(strpos($segment, '{')), $segment, $placeholders);
-            } else {
-                $data = $this->fillPlaceholders(false, $segment, $placeholders);
-            }
+
+            $data = $this->fillPlaceholders($index === 0 && str_contains($segment, '{'), $segment, $placeholders);
 
             if ($data && $emptyCounter === 0) {
-
                 if (str_starts_with($segment, '/')) {
                     $url .= '/' . $data;
                 } else {
                     $url .= $data;
                 }
-
-            } elseif ($data && $emptyCounter > 0) {
+            } elseif ($data) {
                 $errorData[] = $data;
             } else {
                 $emptyCounter++;
             }
-
         }
-        if (!empty($errorData)) {
+
+        if ($errorData !== []) {
             throw new BadParameterException('Not enough parameters.');
         }
+
         return explode('/', ltrim($url, '/'));
     }
 
     /**
      * @param bool $require
      * @param string $segment
-     * @param array $placeholders
+     * @param array<string,mixed> $placeholders
      * @return string|null
      */
     private function fillPlaceholders(bool $require, string $segment, array $placeholders): ?string
@@ -112,18 +116,22 @@ class FastRouteAdapter implements Adapter
                 $counter--;
             }
         }
+
         if ($matchesCount !== $counter && $counter !== 0) {
             throw new BadParameterException('Not enough parameters.');
         }
+
         if (($matchesCount - $counter) === 0) {
             return ltrim($segment, '/');
         }
+
         return null;
     }
 
     /**
      * @inheritDoc
      */
+    #[\Override]
     public function buildStaticPath(string $pattern): string
     {
         $bracePos = strpos($pattern, '{');
@@ -131,15 +139,14 @@ class FastRouteAdapter implements Adapter
 
         if ($bracePos === false && $squareBracketPos === false) {
             return ltrim($pattern, '/');
-        } elseif ($squareBracketPos !== false && ($squareBracketPos < $bracePos || is_int($squareBracketPos) && is_bool($bracePos))) {
+        }
+
+        if ($squareBracketPos !== false && ($bracePos === false || $squareBracketPos < $bracePos)) {
             $result = ltrim(substr($pattern, 0, $squareBracketPos), '/');
-            if (empty($result)) {
-                return '';
-            }
-            return $result;
+
+            return $result === '' ? '' : $result;
         }
 
         throw new BadParameterException('Bad parameters.');
     }
-
 }

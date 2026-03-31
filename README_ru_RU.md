@@ -69,7 +69,7 @@ URL-адрес `/employee/100` и абсолютный `http://mydomain.ru/emplo
 php composer require vinogradsoft/navigator "^1.0"
 ```
 
-Требуется PHP 8.0 или новее.
+Требуется PHP 8.4 или новее.
 
 ## 🚀 Быстрый старт
 

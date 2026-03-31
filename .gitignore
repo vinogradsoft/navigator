@@ -1,34 +1,59 @@
-# phpstorm project files
-.idea
-/.idea
-# netbeans project files
-nbproject
+# === Dependencies ===
+/vendor/
+composer.phar
+composer.lock
 
-# zend studio for eclipse project files
+# === IDE ===
+.idea/
+.vscode/
+
+# === OS ===
+.DS_Store
+Thumbs.db
+
+# === Laradock launcher ===
+/cli
+
+# === Test artifacts ===
+.phpunit.cache/
+.phpunit.result.cache
+tests/cache/
+tests/coverage/
+tests/_output/*
+tests/_support/_generated
+coverage.xml
+
+# === Build / cache ===
+/var/
+.phplint.cache/
+
+# === Static analysis ===
+/.phpstan/
+
+# === AI tooling (local, not source) ===
+.ai/
+.claude/
+.agents/
+.codex-staging/
+CLAUDE.md
+AGENTS.md
+
+# === Personal notes ===
+__data/
+_data/
+
+# === Work documents ===
+WORK/
+
+# === Legacy IDE boilerplate ===
+nbproject
 .buildpath
 .project
 .settings
+/.vagrant
 
-# windows thumbnail cache
-Thumbs.db
-
-# composer vendor dir
-/vendor
-
-# composer itself is not needed
-composer.phar
-
-# Mac DS_Store Files
-.DS_Store
-
-# phpunit itself is not needed
+# === Obsolete tools ===
 phpunit.phar
 
-tests/_output/*
-tests/_support/_generated
-
-#vagrant folder
-/.vagrant
-/public_html
-/cli
-composer.lock
+# === Navigator-specific ===
+/security/

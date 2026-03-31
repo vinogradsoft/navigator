@@ -5,12 +5,10 @@ namespace Navigator;
 
 interface RulesProvider
 {
-
     /**
      * @param string $name
      * @return string
-     * @throws \Vinograd\UrlBuilder\Exception\RoutConfigurationException
+     * @throws RoutConfigurationException
      */
     public function getPattern(string $name): string;
-
 }
