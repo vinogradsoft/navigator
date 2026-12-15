@@ -70,162 +70,111 @@ class UrlBuilder
         ?array $placeholders = null,
         bool $absolute = false,
     ): string {
-        /** @var PathSegments|null $pathResult */
-        $pathResult = null;
         $this->url->clearRelativeUrl();
-
-        if (!$absolute && ($name[0] ?? null) === '/') {
-            $pathResult[] = '';
-        }
-
         $pattern = $this->rulesProvider->getPattern($name);
-
+        $leadingSlash = !$absolute && str_starts_with($name, '/');
         if (!$placeholders) {
-            $result = $this->adapter->buildStaticPath($pattern);
-            $this->url->setPath(empty($pathResult) ? ltrim($result, '/') : '/' . ltrim($result, '/'));
+            $path = ltrim($this->adapter->buildStaticPath($pattern), '/');
+            $this->url->setPath(($leadingSlash ? '/' : '') . $path);
         } else {
-            $dynamic = $this->adapter->buildDynamicPath($pattern, $placeholders);
-            $pathSegments = $pathResult === null ? $dynamic : array_merge($pathResult, $dynamic);
-            $pathResult = $pathSegments;
-            $this->url->setArrayPath($pathSegments);
+            $segments = $this->adapter->buildDynamicPath($pattern, $placeholders);
+            if ($leadingSlash) {
+                array_unshift($segments, '');
+            }
+            $this->url->setArrayPath($segments);
         }
 
-        if ($fragment = $placeholders['#'] ?? null) {
-            $this->url->setFragment(self::requireStringPlaceholder($fragment, '#'));
-        }
+        return $this->render($this->url, $placeholders ?? [], $absolute);
+    }
 
-        $query = $placeholders['?'] ?? null;
-        if (is_string($query) && $query !== '') {
-            $this->url->setQuery($query);
-        } elseif (is_array($query) && $query !== []) {
-            $this->url->setArrayQuery(self::normalizeQueryItems($query));
-        }
-
-        $originStrategy = null;
-
-        if ($absolute && isset($placeholders[':idn'])) {
-            $this->url->setConversionIdnToAscii(self::requireBoolPlaceholder($placeholders[':idn'], ':idn'));
-        } elseif ($absolute) {
-            $this->url->setConversionIdnToAscii(false);
-        }
-
-        if ($strategyName = $placeholders[':strategy'] ?? null) {
-            $strategy = $this->getStrategy(self::requireStringPlaceholder($strategyName, ':strategy'));
-            $originStrategy = $this->url->getUpdateStrategy();
-            $this->url->setUpdateStrategy($strategy);
-        }
-
+    /** @param PlaceholderMap $placeholders */
+    public function buildExternal(array $placeholders): string
+    {
+        $url = $this->externalUrl ??= Url::createBlank();
         try {
-            $this->url->updateSource($absolute);
-
-            if ($absolute) {
-                return $this->url->getSource();
+            if (isset($placeholders[':src'])) {
+                $url->setSource(self::requireStringPlaceholder($placeholders[':src'], ':src'));
+            } else {
+                $url->reset();
+                $url->setHost(self::requireStringPlaceholder(
+                    $placeholders[':host'] ?? throw new BadParameterException('The :host placeholder was not found.'),
+                    ':host'
+                ));
+                if (!isset($placeholders[':scheme'])) {
+                    throw new BadParameterException('The :scheme placeholder was not found.');
+                }
             }
 
-            $result = $this->url->getRelativeUrl() ?? '';
-
-            return $result === '' ? '/' : $result;
-        } finally {
-            if ($originStrategy !== null) {
-                $this->url->setUpdateStrategy($originStrategy);
+            if (isset($placeholders[':scheme'])) {
+                $url->setScheme(self::requireStringPlaceholder($placeholders[':scheme'], ':scheme'));
             }
+            if ($url->getHost() === null || $url->getScheme() === null) {
+                throw new BadParameterException('An external URL needs a scheme and host.');
+            }
+            if (isset($placeholders[':user'])) {
+                $url->setUser(self::requireStringPlaceholder($placeholders[':user'], ':user'));
+            }
+            if (isset($placeholders[':password'])) {
+                $password = self::requireStringPlaceholder($placeholders[':password'], ':password');
+                if ($password !== '' && $url->getUser() === null) {
+                    throw new BadParameterException('The :user placeholder was not found.');
+                }
+                $url->setPassword($password);
+            }
+            if (isset($placeholders[':port'])) {
+                $url->setPort(self::requireStringPlaceholder($placeholders[':port'], ':port'));
+            }
+            if (isset($placeholders[':path'])) {
+                $path = $placeholders[':path'];
+                if (is_array($path)) {
+                    $url->setArrayPath(self::normalizePathSegments($path));
+                } else {
+                    $url->setPath(self::requireStringPlaceholder($path, ':path'));
+                }
+            }
+            if (isset($placeholders[':suffix'])) {
+                $url->setSuffix(self::requireStringPlaceholder($placeholders[':suffix'], ':suffix'));
+            }
+
+            return $this->render($url, $placeholders, true);
+        } catch (InvalidUrlException $e) {
+            throw new BadParameterException($e->getMessage(), previous: $e);
         }
     }
 
-    /**
-     * @param array<string,mixed> $placeholders
-     * @return string
-     */
-    public function buildExternal(array $placeholders): string
+    /** @param PlaceholderMap $placeholders */
+    private function render(Url $url, array $placeholders, bool $absolute): string
     {
-        if ($this->externalUrl === null) {
-            $this->externalUrl = Url::createBlank();
+        if (isset($placeholders['#'])) {
+            $url->setFragment(self::requireStringPlaceholder($placeholders['#'], '#'));
+        }
+        if (isset($placeholders['?'])) {
+            $query = $placeholders['?'];
+            if (is_array($query)) {
+                $url->setArrayQuery(self::normalizeQueryItems($query));
+            } else {
+                $url->setQuery(self::requireStringPlaceholder($query, '?'));
+            }
+        }
+        if ($absolute) {
+            $url->setConversionIdnToAscii(self::requireBoolPlaceholder($placeholders[':idn'] ?? false, ':idn'));
+        }
+
+        $original = $url->getUpdateStrategy();
+        if (isset($placeholders[':strategy'])) {
+            $name = self::requireStringPlaceholder($placeholders[':strategy'], ':strategy');
+            $url->setUpdateStrategy($this->getStrategy($name));
         }
 
         try {
-            if (isset($placeholders[':src'])) {
-                $this->externalUrl->setSource(self::requireStringPlaceholder($placeholders[':src'], ':src'));
-                if ($scheme = $placeholders[':scheme'] ?? null) {
-                    $this->externalUrl->setScheme(self::requireStringPlaceholder($scheme, ':scheme'));
-                }
-                if ($user = $placeholders[':user'] ?? null) {
-                    $this->externalUrl->setUser(self::requireStringPlaceholder($user, ':user'));
-                }
-                if ($password = $placeholders[':password'] ?? null) {
-                    if (!$this->externalUrl->getUser()) {
-                        throw new BadParameterException('The :user placeholder was not found.');
-                    }
-                    $this->externalUrl->setPassword(self::requireStringPlaceholder($password, ':password'));
-                }
-            } else {
-                $this->externalUrl->reset();
-                $host = self::requireStringPlaceholder(
-                    $placeholders[':host'] ?? throw new BadParameterException('The :host placeholder was not found.'),
-                    ':host'
-                );
-                $this->externalUrl->setHost($host);
-
-                $scheme = self::requireStringPlaceholder(
-                    $placeholders[':scheme'] ?? throw new BadParameterException('The :scheme placeholder was not found.'),
-                    ':scheme'
-                );
-                $this->externalUrl->setScheme($scheme);
-                if ($user = $placeholders[':user'] ?? null) {
-                    $this->externalUrl->setUser(self::requireStringPlaceholder($user, ':user'));
-                }
-                if ($password = $placeholders[':password'] ?? null) {
-                    if (!isset($placeholders[':user'])) {
-                        throw new BadParameterException('The :user placeholder was not found.');
-                    }
-                    $this->externalUrl->setPassword(self::requireStringPlaceholder($password, ':password'));
-                }
+            $url->updateSource($absolute);
+            if ($absolute) {
+                return $url->getSource();
             }
-
-            if ($port = $placeholders[':port'] ?? null) {
-                $this->externalUrl->setPort(self::requireStringPlaceholder($port, ':port'));
-            }
-            if ($path = $placeholders[':path'] ?? null) {
-                if (is_string($path)) {
-                    $this->externalUrl->setPath($path);
-                } elseif (is_array($path)) {
-                    $this->externalUrl->setArrayPath(self::normalizePathSegments($path));
-                }
-            }
-            if ($suffix = $placeholders[':suffix'] ?? null) {
-                $this->externalUrl->setSuffix(self::requireStringPlaceholder($suffix, ':suffix'));
-            }
-            if ($query = $placeholders['?'] ?? null) {
-                if (is_string($query)) {
-                    $this->externalUrl->setQuery($query);
-                } elseif (is_array($query)) {
-                    $this->externalUrl->setArrayQuery(self::normalizeQueryItems($query));
-                }
-            }
-            if ($fragment = $placeholders['#'] ?? null) {
-                $this->externalUrl->setFragment(self::requireStringPlaceholder($fragment, '#'));
-            }
-
-            $this->externalUrl->setConversionIdnToAscii(
-                isset($placeholders[':idn']) ? self::requireBoolPlaceholder($placeholders[':idn'], ':idn') : false
-            );
-            $originStrategy = null;
-            if ($strategyName = $placeholders[':strategy'] ?? null) {
-                $strategy = $this->getStrategy(self::requireStringPlaceholder($strategyName, ':strategy'));
-                $originStrategy = $this->externalUrl->getUpdateStrategy();
-                $this->externalUrl->setUpdateStrategy($strategy);
-            }
-
-            try {
-                $this->externalUrl->updateSource();
-
-                return $this->externalUrl->getSource();
-            } finally {
-                if ($originStrategy !== null) {
-                    $this->externalUrl->setUpdateStrategy($originStrategy);
-                }
-            }
-        } catch (InvalidUrlException $e) {
-            throw new BadParameterException($e->getMessage(), previous: $e);
+            $relative = $url->getRelativeUrl() ?? '';
+            return $relative === '' ? '/' : $relative;
+        } finally {
+            $url->setUpdateStrategy($original);
         }
     }
 

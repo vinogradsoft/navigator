@@ -62,10 +62,21 @@ only generate absolute URLs.
 To install with composer:
 
 ```
-php composer require vinogradsoft/navigator "^1.0"
+composer require vinogradsoft/navigator "^2.0"
 ```
 
-Requires PHP 8.4 or newer.
+Requires PHP 8.4 or later, the `intl` extension and `vinogradsoft/compass` 2.x.
+
+### Upgrading to 2.0
+
+Pass raw values to route placeholders. Compass encodes each path segment, suffix and fragment.
+For example, `a?b#c` in a segment becomes `a%3Fb%23c`. Pass a complete encoded URL through `:src`.
+An explicit empty path, query or fragment clears the corresponding part of `:src`.
+
+Route constraints match the entire value and follow FastRoute's case sensitivity. Invalid values
+raise `BadParameterException`. Both `0` and `'0'` are valid placeholder values.
+Use the exact optional literal as a boolean key. For `/category[/full]`, pass `['/full' => true]`
+to include the extra segment. Adding query parameters alone keeps the path `/category`.
 
 ## 🚀 Quick Start
 
@@ -677,7 +688,7 @@ echo $urlBuilder->buildExternal([':src' => 'https://россия.рф', ':idn' =
 
 ## Testing
 
-``` php composer tests ```
+``` composer tests ```
 
 ## Contributing
 

@@ -30,123 +30,85 @@ class FastRouteAdapter implements Adapter
             throw new BadParameterException("Number of opening '[' and closing ']' does not match");
         }
 
-        $emptyCounter = 0;
+        $omitted = false;
         $url = '';
-        $errorData = [];
-
         foreach ($segments as $index => $segment) {
-            if ($segment === '') {
-                if ($index !== 0) {
-                    throw new BadParameterException('Empty optional part');
-                }
-
-                continue;
+            if ($index > 0 && $segment === '') {
+                throw new BadParameterException('Empty optional part');
             }
 
-            $data = $this->fillPlaceholders($index === 0 && str_contains($segment, '{'), $segment, $placeholders);
-
-            if ($data && $emptyCounter === 0) {
-                if (str_starts_with($segment, '/')) {
-                    $url .= '/' . $data;
-                } else {
-                    $url .= $data;
-                }
-            } elseif ($data) {
-                $errorData[] = $data;
+            $part = $this->fillPlaceholders($index === 0, $segment, $placeholders);
+            if ($part === null) {
+                $omitted = true;
+            } elseif ($omitted) {
+                throw new BadParameterException('Not enough parameters.');
             } else {
-                $emptyCounter++;
+                $url .= $part;
             }
-        }
-
-        if ($errorData !== []) {
-            throw new BadParameterException('Not enough parameters.');
         }
 
         return explode('/', ltrim($url, '/'));
     }
 
-    /**
-     * @param bool $require
-     * @param string $segment
-     * @param array<string,mixed> $placeholders
-     * @return string|null
-     */
-    private function fillPlaceholders(bool $require, string $segment, array $placeholders): ?string
+    /** @param array<string,mixed> $placeholders */
+    private function fillPlaceholders(bool $required, string $segment, array $placeholders): ?string
     {
-        if (!preg_match_all(
-            '~' . Std::VARIABLE_REGEX . '~x', $segment, $matches,
-            PREG_OFFSET_CAPTURE | PREG_SET_ORDER
-        )) {
-            if (!str_starts_with($segment, '/')) {
-                if (!isset($placeholders[$segment])) {
-                    return null;
-                }
-                if (!is_bool($placeholders[$segment])) {
-                    throw new BadParameterException('Invalid placeholder type.');
-                }
-                return $placeholders[$segment] ? ltrim($segment, '/') : null;
+        $matchesCount = preg_match_all(
+            '~' . Std::VARIABLE_REGEX . '~x', $segment, $matches, PREG_OFFSET_CAPTURE | PREG_SET_ORDER
+        );
+        if ($matchesCount === false) {
+            throw new BadParameterException('Failed to parse route pattern.');
+        }
+        if ($matchesCount === 0) {
+            if ($required) {
+                return $segment;
             }
-            return ltrim($segment, '/');
+            $include = $placeholders[$segment] ?? false;
+            if (!is_bool($include)) {
+                throw new BadParameterException('Invalid placeholder type.');
+            }
+            return $include ? $segment : null;
         }
 
-        $matchesCount = count($matches);
-        $counter = $matchesCount;
-
+        $missing = 0;
+        $offset = 0;
+        $result = '';
         foreach ($matches as $set) {
-            $item = $set[1][0];
-            $data = $placeholders[$item] ?? null;
-            if (is_string($data) || is_int($data)) {
-
-                if (
-                    !preg_match(
-                        '~^' . (isset($set[2]) ? trim($set[2][0]) : Std::DEFAULT_DISPATCH_REGEX) . '$~isu',
-                        (string)$data,
-                        $m,
-                        PREG_OFFSET_CAPTURE
-                    )
-                ) {
-                    throw new BadParameterException('Invalid placeholder type.');
-                }
-
-                $segment = str_replace($set[0][0], (string)$data, $segment);
-
-            } elseif ($require && $data === null) {
-                throw new BadParameterException('Not enough parameters.');
-            } else {
-                $counter--;
+            $data = $placeholders[$set[1][0]] ?? null;
+            if (!$required && $data === null) {
+                ++$missing;
+                continue;
             }
+            if ($data === null) {
+                throw new BadParameterException('Not enough parameters.');
+            }
+            if (!is_string($data) && !is_int($data)) {
+                throw new BadParameterException('Invalid placeholder type.');
+            }
+
+            $regex = isset($set[2]) ? trim($set[2][0]) : Std::DEFAULT_DISPATCH_REGEX;
+            if (!preg_match('~\A(?:' . $regex . ')\z~', (string)$data)) {
+                throw new BadParameterException('Placeholder value does not match its route.');
+            }
+
+            // Only substitute tokens from the pattern, never from an earlier value.
+            [$token, $position] = $set[0];
+            $result .= substr($segment, $offset, $position - $offset) . $data;
+            $offset = $position + strlen($token);
         }
 
-        if ($matchesCount !== $counter && $counter !== 0) {
+        if ($missing === $matchesCount) {
+            return null;
+        }
+        if ($missing !== 0) {
             throw new BadParameterException('Not enough parameters.');
         }
-
-        if (($matchesCount - $counter) === 0) {
-            return ltrim($segment, '/');
-        }
-
-        return null;
+        return $result . substr($segment, $offset);
     }
 
-    /**
-     * @inheritDoc
-     */
     #[\Override]
     public function buildStaticPath(string $pattern): string
     {
-        $bracePos = strpos($pattern, '{');
-        $squareBracketPos = strpos($pattern, '[');
-
-        if ($bracePos === false && $squareBracketPos === false) {
-            return ltrim($pattern, '/');
-        }
-
-        if ($squareBracketPos !== false && ($bracePos === false || $squareBracketPos < $bracePos)) {
-            $result = ltrim(substr($pattern, 0, $squareBracketPos), '/');
-
-            return $result === '' ? '' : $result;
-        }
-
-        throw new BadParameterException('Bad parameters.');
+        return implode('/', $this->buildDynamicPath($pattern));
     }
 }
