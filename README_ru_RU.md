@@ -66,7 +66,7 @@ URL-адрес `/employee/100` и абсолютный `http://mydomain.ru/emplo
 Запустите команду
 
 ```
-composer require vinogradsoft/navigator "^2.0"
+composer require vinogradsoft/navigator "^2.1"
 ```
 
 Требуются PHP 8.4 или новее, расширение `intl`, `vinogradsoft/compass` `^2.1` и `nikic/fast-route` `^1.4`.
