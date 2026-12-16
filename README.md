@@ -62,7 +62,7 @@ only generate absolute URLs.
 To install with composer:
 
 ```
-composer require vinogradsoft/navigator "^2.0"
+composer require vinogradsoft/navigator "^2.1"
 ```
 
 Requires PHP 8.4 or later, the `intl` extension, `vinogradsoft/compass` `^2.1` and `nikic/fast-route` `^1.4`.
