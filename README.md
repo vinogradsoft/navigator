@@ -65,7 +65,7 @@ To install with composer:
 composer require vinogradsoft/navigator "^2.0"
 ```
 
-Requires PHP 8.4 or later, the `intl` extension and `vinogradsoft/compass` 2.x.
+Requires PHP 8.4 or later, the `intl` extension, `vinogradsoft/compass` `^2.1` and `nikic/fast-route` `^1.4`.
 
 ### Upgrading to 2.0
 
@@ -77,6 +77,9 @@ Route constraints match the entire value and follow FastRoute's case sensitivity
 raise `BadParameterException`. Both `0` and `'0'` are valid placeholder values.
 Use the exact optional literal as a boolean key. For `/category[/full]`, pass `['/full' => true]`
 to include the extra segment. Adding query parameters alone keeps the path `/category`.
+
+For `/{path:.+}`, a value of `/app/file` produces `/%2Fapp/file` when the route name starts with `/`.
+Decode the path once with `rawurldecode()` before dispatching it to FastRoute.
 
 ## 🚀 Quick Start
 
@@ -103,6 +106,12 @@ echo $urlBuilder->build('/user', ['var_name' => 'var_value']), '<br>';  # /user/
 echo $urlBuilder->build('user', ['var_name' => 'var_value']), '<br>';  # user/var_value
 ```
 
+Reuse the same `UrlBuilder` when generating multiple links. Its default adapter keeps up to 256 parsed
+route patterns and validates placeholder values on every call.
+
+If your `RulesProvider` reads the injected `Compass\Url`, it can use `getBaseUrl()` and `getAuthority()`
+to choose a route. Navigator applies your edits to the base before calling `getPattern()`.
+
 ## Constructor
 
 The constructor has six parameters, perhaps the most important are the first two. The first parameter is `$baseUrl` - in
@@ -112,6 +121,10 @@ within the application.
 The second parameter `$rulesProvider` accepts an implementation instance of the `Navigator\RulesProvider` interface. The
 example uses the `Navigator\ArrayRulesProvider` implementation, which operates on a regular array of registered routes.
 It is essentially a source of named route definitions.
+
+The optional `adapter` argument accepts any implementation of `Navigator\Adapter`. The default is
+`FastRouteAdapter`. Use `new UrlBuilder($baseUrl, $rulesProvider, adapter: $myAdapter)` to supply your own.
+`buildStaticPath()` returns a path string and `buildDynamicPath()` returns a list of unencoded segments.
 
 ## Parameters Of The `build(...)` Method
 
@@ -191,6 +204,14 @@ new ArrayRulesProvider([
 
 You can read how to create routes in the documentation for
 the [FastRoute](https://github.com/nikic/FastRoute#defining-routes) library.
+
+Use each placeholder name once per route. For grouping, use non-capturing groups such as
+`{section:(?:news|docs)}`. The default adapter rejects duplicate names, capturing groups and invalid
+expressions with `BadParameterException`, even in omitted optional parts.
+
+If a suffix must stay separate from a placeholder, exclude its delimiter from the value.
+For example, `/{slug:[^/.]+}[.html]` lets FastRoute read `news` from `/news.html`.
+With `/{slug}[.html]`, FastRoute can read the whole `news.html` as the slug.
 
 ## Placeholders
 
@@ -571,6 +592,10 @@ echo $urlBuilder->buildExternal([
 > `Compass\DefaultUrlStrategy` class. More details about the principles of operation of strategies can be found in the
 > documentation for the [Compass](https://github.com/vinogradsoft/compass#upgrade-strategies) library.
 
+`:strategy` applies to one link. When you inject a `Compass\Url`, the selected strategy receives the
+path and query after Navigator applies any overrides to `:src`. Navigator restores the original strategy
+even if rendering fails. Subclasses of `Compass\Url` keep their own string setters.
+
 #### **Example 1.**
 
 The task is to create a strategy for generating referral link URLs with the `refid` parameter equal to `222`.
@@ -675,9 +700,12 @@ echo $urlBuilder->buildExternal([
 
 ### **👉 :idn**
 
+Pass a boolean for each link. The default is `false`. Custom strategies receive this flag for both
+absolute and relative URLs.
+
 #### **Example 1.**
 
-The task is to convert the URL `https://россия.рф` into panycode.
+Convert the domain in `https://россия.рф` to Punycode.
 
 ```php
 echo $urlBuilder->buildExternal([':src' => 'https://россия.рф', ':idn' => true]);

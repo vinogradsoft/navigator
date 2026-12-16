@@ -3,9 +3,12 @@ declare(strict_types=1);
 
 namespace Unit;
 
+use FastRoute\RouteParser\Std;
 use Navigator\BadParameterException;
 use Navigator\FastRouteAdapter;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -37,6 +40,195 @@ class FastRouteAdapterTest extends TestCase
     {
         $result = $this->fastRouteAdapter->buildDynamicPath($pattern, $placeholders);
         self::assertEquals($expected, $result);
+    }
+
+    public function testReusedPatternRechecksValuesAndOptionalParts(): void
+    {
+        $route = '/item[/{id:[0-9]{1,3}}-{slug}[.html]]';
+        $adapter = $this->fastRouteAdapter;
+        self::assertSame(['item', '0-{id}.html'], $adapter->buildDynamicPath(
+            $route, ['id' => 0, 'slug' => '{id}', '.html' => true]
+        ));
+        self::assertSame('item', $adapter->buildStaticPath($route));
+        self::assertSame(['item', '12-next'], $adapter->buildDynamicPath($route, ['id' => 12, 'slug' => 'next']));
+
+        $this->expectException(BadParameterException::class);
+        $adapter->buildDynamicPath($route, ['id' => 1234, 'slug' => 'next']);
+    }
+
+    public function testReusingRoutesAfterCacheEviction(): void
+    {
+        $adapter = $this->fastRouteAdapter;
+        self::assertSame(['a', '1'], $adapter->buildDynamicPath('/a/{id}', ['id' => 1]));
+        for ($i = 0; $i < 1024; ++$i) {
+            $adapter->buildDynamicPath("/{id}/$i/{slug}", ['id' => 0, 'slug' => 'news']);
+        }
+        self::assertSame(['a', '2'], $adapter->buildDynamicPath('/a/{id}', ['id' => 2]));
+
+        $this->expectException(BadParameterException::class);
+        $adapter->buildDynamicPath('/a/{id}[/info]/extra', ['id' => 3]);
+    }
+
+    public function testEvictionPreservesNumericPatternKeys(): void
+    {
+        $adapter = $this->fastRouteAdapter;
+        for ($i = 0; $i <= 256; ++$i) {
+            $adapter->buildDynamicPath((string)$i);
+        }
+
+        self::assertSame(['0'], $adapter->buildDynamicPath('0'));
+        self::assertSame(['255'], $adapter->buildDynamicPath('255'));
+    }
+
+    #[RunInSeparateProcess]
+    public function testParsingNeedsNoMoreRecursionThanFastRoute(): void
+    {
+        // A previously cached JIT expression would ignore the interpreter's recursion limit.
+        $pattern = '/item/{id:[0-9]{1,3}}';
+        $jit = ini_set('pcre.jit', '0');
+        $limit = ini_get('pcre.recursion_limit');
+        if ($jit === false || $limit === false) {
+            self::markTestSkipped('Cannot configure PCRE.');
+        }
+
+        try {
+            // Find the limit for this PCRE version.
+            for ($depth = 1; $depth <= 64; ++$depth) {
+                ini_set('pcre.recursion_limit', (string)$depth);
+                if (preg_match('~' . Std::VARIABLE_REGEX . '~x', $pattern) === 1) {
+                    break;
+                }
+            }
+            $result = $this->fastRouteAdapter->buildDynamicPath($pattern, ['id' => 123]);
+        } finally {
+            ini_set('pcre.recursion_limit', $limit);
+            ini_set('pcre.jit', $jit);
+        }
+
+        self::assertSame(['item', '123'], $result);
+    }
+
+    #[RunInSeparateProcess]
+    public function testDispatcherParsingFailureCanBeRetriedAfterRestoringPcreLimits(): void
+    {
+        $pattern = '/test/{id:(?<=/)[0-9]+}';
+        $jit = ini_set('pcre.jit', '0');
+        $original = ini_get('pcre.backtrack_limit');
+        if ($jit === false || $original === false) {
+            self::markTestSkipped('Cannot configure PCRE.');
+        }
+        try {
+            // The two parsers can exhaust their backtracking budgets at different limits.
+            for ($limit = 1; $limit <= 24; ++$limit) {
+                $adapter = new FastRouteAdapter();
+                ini_set('pcre.backtrack_limit', (string)$limit);
+                try {
+                    $adapter->buildDynamicPath($pattern, ['id' => 12]);
+                } catch (BadParameterException) {
+                    // A constrained run may reject the pattern, but must leave the cache usable.
+                }
+                ini_set('pcre.backtrack_limit', $original);
+                self::assertSame(['test', '12'], $adapter->buildDynamicPath($pattern, ['id' => 12]));
+            }
+        } finally {
+            ini_set('pcre.backtrack_limit', $original);
+            ini_set('pcre.jit', $jit);
+        }
+    }
+
+    #[TestWith(['/item/{id}'])]
+    #[TestWith(['/item/{id:\d+}'])]
+    #[TestWith(['/item[/{id}]'])]
+    public function testFailedParsingDoesNotPopulateTheCache(string $pattern): void
+    {
+        $limit = ini_set('pcre.backtrack_limit', '0');
+        if ($limit === false) {
+            self::markTestSkipped('Cannot change the PCRE backtrack limit.');
+        }
+        $error = null;
+        try {
+            $this->fastRouteAdapter->buildDynamicPath($pattern, ['id' => 3]);
+        } catch (BadParameterException $exception) {
+            $error = $exception->getMessage();
+        } finally {
+            ini_set('pcre.backtrack_limit', $limit);
+        }
+
+        self::assertSame('Failed to parse route pattern.', $error);
+        self::assertSame(['item', '3'], $this->fastRouteAdapter->buildDynamicPath($pattern, ['id' => 3]));
+    }
+
+    public function testSharedPatternKeepsEachLiteralPrefixAndSuffix(): void
+    {
+        $adapter = $this->fastRouteAdapter;
+        $cores = ['[/{id}]', '{id}', '{id}[.json]', ''];
+        foreach ($cores as $core) {
+            $adapter->buildDynamicPath($core, ['id' => 0]);
+        }
+        for ($i = count($cores); $i < 256; ++$i) {
+            $adapter->buildDynamicPath("/{id}/$i", ['id' => 0]);
+        }
+
+        self::assertSame(['a', '0'], $adapter->buildDynamicPath('/a[/{id}]', ['id' => 0]));
+        self::assertSame('b', $adapter->buildStaticPath('/b[/{id}]'));
+        self::assertSame(['c', '', '3'], $adapter->buildDynamicPath('/c/[/{id}]', ['id' => 3]));
+        self::assertSame(['d4'], $adapter->buildDynamicPath('d{id}', ['id' => 4]));
+        self::assertSame(['5'], $adapter->buildDynamicPath('{id}', ['id' => 5]));
+        self::assertSame(['e6.html'], $adapter->buildDynamicPath('/e{id}.html', ['id' => 6]));
+        self::assertSame(['f', '7', 'info'], $adapter->buildDynamicPath('/f/{id}/info', ['id' => 7]));
+        self::assertSame(['g8'], $adapter->buildDynamicPath('/g{id}[.json]', ['id' => 8]));
+        self::assertSame(['fixed', ''], $adapter->buildDynamicPath('/fixed/'));
+        self::assertSame(['item', '9'], $adapter->buildDynamicPath('/item/{id:\d+}', ['id' => 9]));
+        self::assertSame(['h10'], $adapter->buildDynamicPath('h{id}', ['id' => 10]));
+
+        $this->expectException(BadParameterException::class);
+        $adapter->buildStaticPath('/missing/{id}');
+    }
+
+    public function testSharedPatternDistinguishesRouteSlashesFromValues(): void
+    {
+        $adapter = $this->fastRouteAdapter;
+        $params = ['path' => '/app/item'];
+        self::assertSame(['/app', 'item'], $adapter->buildDynamicPath('{path:.+}', $params));
+        for ($i = 1; $i < 256; ++$i) {
+            $adapter->buildDynamicPath("/$i/{id}", ['id' => $i]);
+        }
+        self::assertSame(['/app', 'item.json'], $adapter->buildDynamicPath('/{path:.+}.json', $params));
+        self::assertSame(['prefix', '', 'app', 'item'], $adapter->buildDynamicPath('/prefix/{path:.+}', $params));
+        self::assertSame(['/app', 'item'], $adapter->buildDynamicPath('/{path:.+}', $params));
+    }
+
+    public function testLookaroundConstraintsKeepTheLiteralContextAtCapacity(): void
+    {
+        $adapter = $this->fastRouteAdapter;
+        $constraint = '{name:(?<=a/)[a-z]+(?=\.csv)}';
+        $params = ['name' => 'items'];
+        for ($i = 0; $i < 256; ++$i) {
+            $adapter->buildDynamicPath("/$i/{id}", ['id' => $i]);
+        }
+        self::assertSame(['a', 'items.csv'], $adapter->buildDynamicPath('/a/' . $constraint . '.csv', $params));
+        $this->expectException(BadParameterException::class);
+        $adapter->buildDynamicPath('/b/' . $constraint . '.csv', $params);
+    }
+
+    #[TestWith(['/u/{id}/{ id }'])]
+    #[TestWith(['/u/{id}[/{id}]'])]
+    #[TestWith(['/u/{id:\d+}/{id:\d+}'])]
+    #[TestWith(['/u/{id:(\d+)}'])]
+    #[TestWith(['/u[/{id:(?<value>\d+)}]'])]
+    public function testInvalidRouteIsRejectedDuringCompilation(string $pattern): void
+    {
+        $this->expectException(BadParameterException::class);
+        $this->fastRouteAdapter->buildDynamicPath($pattern, ['id' => 12]);
+    }
+
+    #[TestWith(['/u[/{id:(\d+)}]'])]
+    #[TestWith(['/u[/{id:[a-z}]'])]
+    #[TestWith(['/u[/{id:a~b}]'])]
+    public function testInvalidConstraintIsRejectedEvenWhenOmitted(string $pattern): void
+    {
+        $this->expectException(BadParameterException::class);
+        $this->fastRouteAdapter->buildStaticPath($pattern);
     }
 
     /**
@@ -71,6 +263,11 @@ class FastRouteAdapterTest extends TestCase
             ['/{_foo:.*}', ['_foo' => '_foovalue'], ['_foovalue']],
             ['/te{ param }st', ['param' => 'paramvalue'], ['teparamvaluest']],
             ['/test/{ param : \d{1,9} }', ['param' => 1], ['test', '1']],
+            [
+                '/{name}:{empty:}{time:\d{2}:\d{2}}-{slug}.html',
+                ['name' => 'slot', 'empty' => '', 'time' => '12:30', 'slug' => 'free'],
+                ['slot:12:30-free.html'],
+            ],
 
             ['[test]', ['test' => true], ['test']],
             ['[test]', ['test' => false], ['']],
@@ -78,6 +275,7 @@ class FastRouteAdapterTest extends TestCase
             ['/{param}[opt]', ['param' => 'paramvalue', 'opt' => false], ['paramvalue']],
             ['/{param}[opt]', ['param' => 'paramvalue'], ['paramvalue']],
             ['/{param}[opt]', ['param' => 'value', 'opt' => true], ['valueopt']],
+            ['/{param:(?:\w+)}[opt]', ['param' => 'value', 'opt' => true], ['valueopt']],
             ['/{param}[opt]', ['param' => 'value', 'opt' => false], ['value']],
             ['/{param}[opt]', ['param' => 'value'], ['value']],
             ['/test[opt]', ['opt' => true], ['testopt']],
@@ -107,6 +305,8 @@ class FastRouteAdapterTest extends TestCase
             ['/user/{id:\d+}', ['ids' => 1]],
             ['/user/{name}', []],
             ['/user/{name}', ['ids' => 1]],
+            ['/{name:}', ['name' => 'nonempty']],
+            ['/{name}', ['name' => '']],
             ['/user/{name}', ['names' => 'test']],
             ['/user/{id:\d+}/{ids:\d+}[/{name}]', ['id' => 1]],
             ['/user/{id:\d+}/{ids:\d+}[/{name}]', ['ids' => 1]],
@@ -157,6 +357,8 @@ class FastRouteAdapterTest extends TestCase
             ['[test]', ''],
             ['', ''],
             ['/test', 'test'],
+            ['///test', '//test'],
+            ['///test[/{param}]', '//test'],
             ['/test/test2', 'test/test2'],
             ['/test[opt]', 'test'],
             ['/test[/{param}]', 'test'],
